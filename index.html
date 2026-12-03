@@ -200,7 +200,8 @@
     function renderHome() {
       return `
         <div class="p-4 flex-1 flex flex-col">
-          ${brandBar()}${windowBox('🐾 トークイズをはじめる', `
+          ${brandBar()}
+          ${windowBox('🐾 トークイズをはじめる', `
             <h2 class="text-base font-extrabold leading-tight">話し合いをもっと楽しく、深く。</h2>
             <p class="text-[11px] text-[#6c568c] mt-0.5 mb-3">班のルームをつくるか、もらったコードで入ってね</p>
             <button type="button" onclick="goTo('create')" class="retro-pill-btn w-full py-3 rounded-full font-extrabold text-sm mb-2.5">＋ ルームをつくる</button>
@@ -213,7 +214,8 @@
     function renderCreate() {
       return `
         <div class="p-4 flex-1 flex flex-col">
-          ${brandBar()}${windowBox('🐾 ルームをつくる', `
+          ${brandBar()}
+          ${windowBox('🐾 ルームをつくる', `
             <label class="block text-[11px] font-bold text-[#6c568c] mb-1">あなたの名前</label>
             <input type="text" value="${esc(state.myName)}" oninput="state.myName=this.value" placeholder="例：ゆりあ"
               class="w-full px-3 py-2 rounded-xl border-2 border-[#c8b6e6] text-sm bg-white focus:outline-none focus:border-[#6c4d96] mb-3" />
@@ -240,7 +242,8 @@
     function renderJoin() {
       return `
         <div class="p-4 flex-1 flex flex-col">
-          ${brandBar()}${windowBox('🔑 ルームに入る', `
+          ${brandBar()}
+          ${windowBox('🔑 ルームに入る', `
             <label class="block text-[11px] font-bold text-[#6c568c] mb-1">ルームコード</label>
             <input type="text" value="${esc(state.joinCode)}" oninput="state.joinCode=this.value.toUpperCase()" placeholder="例：K7Q2X"
               class="w-full px-3 py-2 rounded-xl border-2 border-[#b79ee0] text-center font-mono font-bold tracking-widest text-sm bg-[#faf7ff] focus:outline-none focus:border-[#6c4d96] mb-3" />
@@ -256,7 +259,8 @@
     function renderLobby() {
       return `
         <div class="p-4 flex-1 flex flex-col gap-3">
-          ${brandBar()}${windowBox('🐾 ルームの準備', `
+          ${brandBar()}
+          ${windowBox('🐾 ルームの準備', `
             <p class="text-[11px] text-[#6c568c] mb-1">このコードを班のみんなに送ってね</p>
             <div class="text-center font-mono font-extrabold text-3xl tracking-[0.3em] py-2 rounded-xl bg-[#faf7ff] border-2 border-dashed border-[#b79ee0] mb-3">${esc(state.roomCode)}</div>
             <p class="text-xs font-bold mb-0.5">テーマ：${esc(state.theme || '（未設定）')}</p>
@@ -415,7 +419,8 @@
               <span class="text-[11px] font-extrabold text-[#6b4e00]">🐾 Q${state.quizIndex + 1} ・ 回答は匿名で集計されます</span>${windowButtons()}
             </div>
             <div class="p-3.5 bg-[#fffdf5] flex items-center justify-between gap-2">
-              <div><p class="text-[11px] font-bold text-[#9c7820] mb-0.5">理解度チェック</p><h2 class="text-base font-extrabold">${esc(state.quiz.q)}</h2></div>${faceCatSvg(46, 'think')}
+              <div><p class="text-[11px] font-bold text-[#9c7820] mb-0.5">理解度チェック</p><h2 class="text-base font-extrabold">${esc(state.quiz.q)}</h2></div>
+              ${faceCatSvg(46, 'think')}
             </div>
           </div>
           <div class="space-y-2">
@@ -440,4 +445,394 @@
               <span class="text-[10px] font-bold text-[#7c669e]">1: 自信なし 〜 5: 自信あり</span>
             </div>
             <div class="grid grid-cols-5 gap-2">
-              ${[1, 2, 3, 4,
+              ${[1, 2, 3, 4, 5].map(lv => `
+                <button type="button" onclick="pickConf(${lv})" class="py-2 rounded-xl text-sm font-extrabold border-2 ${state.myConf === lv ? 'bg-[#9b6ee8] text-white border-[#5a3a8a]' : 'bg-[#faf7ff] text-[#5a3a8a] border-[#d3c1f0]'}">${lv}</button>`).join('')}
+            </div>
+            <p class="text-[10px] text-[#7c669e] mt-2">🔒 自信度はほかの人には表示されません</p>
+          </div>
+          <button type="button" onclick="submitAnswer()" ${can ? '' : 'disabled'} class="retro-pill-btn mt-auto w-full py-3.5 rounded-full font-extrabold text-sm">回答する ›</button>
+        </div>`;
+    }
+
+    function renderResult() {
+      const keys = ['0', '1', '2', 'notyet', 'odd'];
+      const labels = [...state.quiz.opts.map((o, i) => `${['A', 'B', 'C'][i]}：${o}`), 'まだ理解できていない', '少し違和感がある'];
+      const counts = keys.map(k => state.answers.filter(a => a.v === k).length);
+      const max = Math.max(...counts, 1);
+      const allOk = state.answers.every(a => a.v === String(state.quiz.correct));
+      return `
+        <div class="p-4 flex-1 flex flex-col gap-3">
+          ${windowBox('🐾 結果発表（匿名）', `
+            <div class="flex items-center justify-between">
+              <p class="text-lg font-extrabold ${allOk ? 'text-emerald-700' : 'text-[#c66d91]'}">${allOk ? 'みんなの理解がそろいました！' : '理解がズレています'}</p>
+              <div class="animate-float-cat">${faceCatSvg(52, allOk ? 'happy' : 'think')}</div>
+            </div>
+          `)}
+          ${windowBox(`回答の内訳（全${state.answers.length}人）`, `
+            <div class="space-y-3">
+              ${keys.map((k, i) => {
+                const isCorrect = k === String(state.quiz.correct);
+                return `
+                  <div>
+                    <div class="flex items-center justify-between text-xs font-bold mb-1">
+                      <span class="flex items-center gap-1.5">${esc(labels[i])}${isCorrect ? '<span class="px-2 py-0.5 text-[10px] bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300">正解 🐾</span>' : ''}</span>
+                      <span class="text-[#6c568c]">${counts[i]}人</span>
+                    </div>
+                    <div class="w-full h-3 bg-[#f1eaff] rounded-full overflow-hidden border border-[#d8c7f2]">
+                      <div class="h-full rounded-full ${isCorrect ? 'bg-[#74d6a8]' : 'bg-[#b79ee0]'}" style="width:${counts[i] / max * 100}%"></div>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+          `)}
+          ${allOk
+            ? `<button type="button" onclick="backToDiscussion()" class="retro-pill-btn w-full py-3.5 rounded-full font-extrabold text-sm mt-auto">話し合いに戻る ›</button>`
+            : `<button type="button" onclick="goTo('roulette')" class="retro-pill-btn w-full py-3.5 rounded-full font-extrabold text-sm mt-auto">🐾 ルーレットで説明する人を決める ›</button>`}
+        </div>`;
+    }
+
+    function renderRoulette() {
+      const names = state.answers.map(a => a.name);
+      const n = names.length;
+      const colors = ['#ffd8e3', '#dce8ff', '#fff2cc', '#ffd2eb', '#e8d8ff', '#d6f5e8'];
+      const cx = 120, cy = 120, r = 112;
+      const slices = names.map((name, i) => {
+        const a1 = (i * 360 / n) - 90 - (180 / n), a2 = ((i + 1) * 360 / n) - 90 - (180 / n);
+        const p = a => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+        const [x1, y1] = p(a1), [x2, y2] = p(a2);
+        const mid = (a1 + a2) / 2 * Math.PI / 180;
+        return `<path d="M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z" fill="${colors[i % colors.length]}" stroke="#9a7ac9" stroke-width="1.5"/>
+          <text x="${cx + r * 0.62 * Math.cos(mid)}" y="${cy + r * 0.62 * Math.sin(mid)}" text-anchor="middle" dominant-baseline="middle" fill="#3e285c" font-size="13" font-weight="800">${esc(name.slice(0, 5))}</text>`;
+      }).join('');
+
+      return `
+        <div class="p-3.5 flex-1 flex flex-col">
+          <div class="flex items-center justify-between mb-2 px-1">
+            <span class="text-sm font-extrabold">ルーレット</span>${cloudSvg(34)}
+          </div>
+          <div class="retro-window rounded-2xl overflow-hidden flex flex-col">
+            <div class="bg-[#efe6ff] border-b-2 border-[#6c4d96] px-3 py-1.5 flex items-center justify-between">
+              <span class="text-[11px] font-bold text-[#5a3a8a]">🐾 ねこちゃんルーレット ${tag('ai')}</span>${windowButtons()}
+            </div>
+            <div class="p-3.5 flex flex-col items-center">
+              <div class="w-full px-3 py-1.5 rounded-full border-2 border-[#9a7ac9] bg-[#f8f3ff] flex items-center justify-center gap-2 mb-1">
+                <span class="text-sm">🎡</span><span class="text-xs sm:text-sm font-extrabold">だれが代わりに説明する？</span>
+              </div>
+              <div class="w-full flex items-end justify-between px-3 -mb-4 z-20 pointer-events-none">
+                <div class="animate-float-cat">${jumpingRibbonCatSvg(96)}</div><div class="pb-1">${tinyMouseSvg(42)}</div>
+              </div>
+              <div class="relative w-[214px] h-[214px] flex items-center justify-center">
+                <div class="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20">
+                  <div class="w-7 h-7 bg-[#ffd6ea] border-2 border-[#5a3a8a] rounded-t-lg rounded-b-full flex items-center justify-center text-[11px]">♡</div>
+                </div>
+                <div id="wheel" class="w-[206px] h-[206px] rounded-full border-[3px] border-[#5a3a8a] shadow-md overflow-hidden wheel-transition" style="transform:rotate(${state.rouletteRotation}deg)">
+                  <svg viewBox="0 0 240 240" class="w-full h-full">${slices}</svg>
+                </div>
+                <div class="absolute w-11 h-11 rounded-full bg-white border-2 border-[#5a3a8a] flex items-center justify-center text-lg z-10">🐾</div>
+              </div>
+              <button type="button" onclick="spinRoulette()" ${state.rouletteSpinning || state.rouletteDone ? 'disabled' : ''} class="retro-pill-btn w-4/5 py-2.5 rounded-full font-extrabold text-sm mt-2.5 mb-2.5">▶ ${state.rouletteSpinning ? '抽選中...' : '回す'}</button>
+              ${state.rouletteDone ? `
+                <div class="w-full relative border-2 border-[#b79ee0] rounded-2xl px-4 py-2.5 bg-[#fdfaff] text-center">
+                  <span class="absolute -top-2.5 left-3 px-2.5 py-0.5 rounded-full bg-[#8f63d8] text-white text-[10px] font-extrabold">結果</span>
+                  <p class="text-sm font-extrabold"><span class="inline-block px-2.5 py-0.5 rounded-lg bg-[#ffdbe9] mr-1">${esc(state.winner)}</span>が当たりました！</p>
+                </div>` : ''}
+            </div>
+          </div>
+          ${state.rouletteDone ? `
+            <div class="retro-window rounded-2xl p-3.5 mt-3">
+              <div class="mb-1.5">${tag('human')}</div>
+              <p class="text-sm font-extrabold mb-3">${esc(state.winner)}が代わりに説明してね</p>
+              <button type="button" onclick="backToDiscussion()" class="retro-pill-btn w-full py-3 rounded-full font-extrabold text-sm mb-2">わかった！話し合いに戻る</button>
+              <button type="button" onclick="goTo('ai')" class="retro-outline-btn w-full py-2.5 rounded-full font-extrabold text-xs">それでも分からないよ！</button>
+            </div>` : ''}
+        </div>`;
+    }
+
+    function renderAI() {
+      return `
+        <div class="p-4 flex-1 flex flex-col gap-3">
+          <div class="retro-window rounded-2xl overflow-hidden flex-1 flex flex-col">
+            <div class="bg-[#d7f7e7] border-b-2 border-[#6c4d96] px-3 py-1.5 flex items-center justify-between">
+              <span class="text-[11px] font-extrabold text-emerald-900">🐾 ねこ先生のAI解説</span>${windowButtons()}
+            </div>
+            <div class="p-4 flex-1 flex flex-col">
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex flex-col gap-1">${tag('ai')}<span class="text-[10px] font-bold text-[#7c669e]">🔒 あなただけに表示されています</span></div>
+                ${faceCatSvg(48, 'happy')}
+              </div>
+              <div class="inline-block self-start px-3 py-1 rounded-full bg-[#d7f7e7] border border-emerald-400 text-emerald-900 text-xs font-extrabold mb-3">
+                正解：${['A', 'B', 'C'][state.quiz.correct]}（${esc(state.quiz.opts[state.quiz.correct])}）
+              </div>
+              <div class="rounded-2xl p-3.5 bg-[#f2fcf7] border-2 border-[#a8e6c7] text-xs text-[#2b4d3e] leading-relaxed">
+                <p class="font-extrabold text-emerald-900 mb-1">💡 かんたんな説明</p>
+                <p>${esc(AI_QUIZ.explain)}</p>
+              </div>
+              <div class="mt-auto flex justify-end pt-3 animate-float-cat">${loungingCatSvg(86)}</div>
+            </div>
+          </div>
+          <button type="button" onclick="backToDiscussion()" class="retro-pill-btn w-full py-3.5 rounded-full font-extrabold text-sm">理解した（話し合いに戻る）</button>
+        </div>`;
+    }
+
+    // =========================================================
+    // 画面の描き直し
+    // =========================================================
+    const RENDERERS = { home: renderHome, create: renderCreate, join: renderJoin, lobby: renderLobby, discussion: renderDiscussion,
+                        notice: renderNotice, make: renderMake, quiz: renderQuiz, result: renderResult, roulette: renderRoulette, ai: renderAI };
+
+    function render() {
+      let html = RENDERERS[state.screen]();
+      if (state.toast) html += `<div class="fixed top-3 left-1/2 -translate-x-1/2 z-30 bg-[#3e285c] text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg whitespace-nowrap">${esc(state.toast)}</div>`;
+      document.getElementById('screenContainer').innerHTML = html;
+      const footer = document.getElementById('bottomNav');
+      footer.classList.toggle('hidden', state.screen !== 'discussion');
+      footer.querySelectorAll('.bottom-tab').forEach(btn => {
+        const on = btn.dataset.nav === state.discussionTab;
+        btn.className = `bottom-tab flex flex-col items-center justify-center py-1.5 rounded-2xl text-xs font-bold ${on ? 'bg-[#ede4ff] text-[#4b3170] border border-[#b79ee0]' : 'text-[#7c669e]'}`;
+      });
+      const list = document.getElementById('minutesList');
+      if (list) list.scrollTop = list.scrollHeight;
+    }
+
+    function goTo(screen) { state.screen = screen; render(); window.scrollTo(0, 0); }
+
+    function showToast(msg) {
+      state.toast = msg; render();
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { state.toast = ''; render(); }, 2200);
+    }
+
+    // =========================================================
+    // 音声録音 ＆ GAS経由AI議事録
+    // =========================================================
+    function getSupportedMimeType() {
+      const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      for (const type of types) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(type)) return type;
+      }
+      return '';
+    }
+
+    async function startRecording() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = getSupportedMimeType();
+        const options = mimeType ? { mimeType, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 };
+
+        mediaRecorder = new MediaRecorder(stream, options);
+        recordedMimeType = mediaRecorder.mimeType || mimeType || 'audio/webm';
+        audioChunks = [];
+        recordedBlob = null;
+        state.recordedAudioUrl = '';
+        state.recSeconds = 0;
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = () => {
+          clearInterval(recTimer);
+          recordedBlob = new Blob(audioChunks, { type: recordedMimeType });
+          state.recordedAudioUrl = URL.createObjectURL(recordedBlob);
+          state.isRecording = false;
+          state.recStatus = '録音完了！再生確認して「AIで議事録をまとめる」を押してね';
+          stream.getTracks().forEach(track => track.stop());
+          render();
+        };
+
+        mediaRecorder.start();
+        state.isRecording = true;
+        state.recStatus = '録音中...（最大15分で自動停止します）';
+        render();
+
+        clearInterval(recTimer);
+        recTimer = setInterval(() => {
+          state.recSeconds++;
+          const timerEl = document.getElementById('recTimer');
+          if (timerEl) timerEl.textContent = `${formatTime(state.recSeconds)} / 15:00`;
+          if (state.recSeconds >= MAX_REC_SECONDS) {
+            stopRecording();
+          }
+        }, 1000);
+      } catch (err) {
+        state.recStatus = 'マイクの起動に失敗しました: ' + err.message;
+        render();
+      }
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+    }
+
+    async function summarizeAudio() {
+      if (!recordedBlob || state.aiSummarizing) return;
+      state.aiSummarizing = true;
+      state.recStatus = 'AIが音声を聞いて議事録を作成中...（少し待ってね）';
+      render();
+
+      try {
+        const base64Audio = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result.split(',')[1]);
+          reader.onerror = reject;
+          reader.readAsDataURL(recordedBlob);
+        });
+
+        const cleanMimeType = recordedMimeType.split(';')[0];
+        const res = await fetch(GAS_URL, {
+          method: 'POST',
+          body: JSON.stringify({
+            audioBase64: base64Audio,
+            mimeType: cleanMimeType
+          })
+        });
+
+        const data = await res.json();
+        if (data.summary) {
+          state.minutes.push({ text: data.summary, memo: false });
+          state.recStatus = 'AI議事録を追加しました！';
+        } else {
+          state.recStatus = '議事録の作成に失敗しました。';
+        }
+      } catch (err) {
+        state.recStatus = '通信エラーが発生しました: ' + err.message;
+      } finally {
+        state.aiSummarizing = false;
+        render();
+      }
+    }
+
+    // =========================================================
+    // ルーム・クイズ操作
+    // =========================================================
+    function setDuration(min) { state.duration = Math.max(5, min || 60); render(); }
+
+    function makeRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      return Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    }
+
+    function enterLobby() {
+      state.quizTimes = makeQuizTimes(state.duration);
+      state.members = [state.myName];
+      goTo('lobby');
+      DEMO_OTHERS.forEach((name, i) => setTimeout(() => {
+        if (state.screen === 'lobby' && !state.members.includes(name)) { state.members.push(name); render(); }
+      }, 600 * (i + 1)));
+    }
+
+    function createRoom() {
+      if (!state.myName.trim()) { showToast('名前を入力してね'); return; }
+      state.isHost = true;
+      state.roomCode = makeRoomCode();
+      enterLobby();
+    }
+
+    function joinRoom() {
+      if (!state.joinCode.trim() || !state.myName.trim()) { showToast('コードと名前を入力してね'); return; }
+      state.isHost = false;
+      state.roomCode = state.joinCode.trim();
+      if (!state.theme) state.theme = '文化祭の出し物を決める';
+      enterLobby();
+    }
+
+    function startDiscussion() {
+      DEMO_OTHERS.forEach(n => { if (!state.members.includes(n)) state.members.push(n); });
+      state.elapsed = 0; state.quizIndex = 0; state.minutes = [];
+      goTo('discussion');
+    }
+
+    function addMemo() {
+      const text = state.newMemo.trim();
+      if (!text) return;
+      state.minutes.push({ text, memo: true, who: state.myName });
+      state.newMemo = '';
+      render();
+    }
+
+    function jumpToQuizTime() {
+      const next = state.quizTimes[state.quizIndex];
+      if (next === undefined) return;
+      state.elapsed = next;
+      state.draft = { q: '', opts: ['', '', ''], correct: null };
+      state.assisted = false;
+      goTo('notice');
+    }
+
+    function aiAssist() {
+      state.draft = { q: AI_QUIZ.q, opts: [...AI_QUIZ.opts], correct: AI_QUIZ.correct };
+      state.assisted = true;
+      render();
+    }
+    function setCorrect(i) { state.draft.correct = i; render(); }
+
+    function sendQuiz() {
+      const d = state.draft;
+      if (!d.q.trim() || d.opts.some(o => !o.trim()) || d.correct === null) { showToast('問題文・選択肢・正解を入力してね'); return; }
+      state.quiz = { q: d.q.trim(), opts: d.opts.map(o => o.trim()), correct: d.correct };
+      state.myAnswer = null; state.myConf = null;
+      goTo('quiz');
+    }
+
+    function pickAnswer(v) { state.myAnswer = v; render(); }
+    function pickConf(lv) { state.myConf = lv; render(); }
+
+    function submitAnswer() {
+      const c = String(state.quiz.correct);
+      const wrong = String((state.quiz.correct + 1) % 3);
+      const demo = [
+        { v: c, conf: 5 }, { v: c, conf: 4 }, { v: wrong, conf: 2 }, { v: 'notyet', conf: 1 }
+      ];
+      state.answers = DEMO_OTHERS.map((name, i) => ({ name, ...demo[i % demo.length] }));
+      state.answers.push({ name: state.myName, v: state.myAnswer, conf: state.myConf });
+      state.rouletteDone = false; state.rouletteSpinning = false; state.rouletteRotation = 0;
+      goTo('result');
+    }
+
+    function spinRoulette() {
+      if (state.rouletteSpinning || state.rouletteDone) return;
+      const n = state.answers.length;
+      let pool = state.answers.map((a, i) => ({ ...a, i })).filter(a => a.conf >= 4);
+      if (pool.length === 0) {
+        const max = Math.max(...state.answers.map(a => a.conf));
+        pool = state.answers.map((a, i) => ({ ...a, i })).filter(a => a.conf === max);
+      }
+      const hit = pool[Math.floor(Math.random() * pool.length)];
+      const slice = 360 / n;
+      const wobble = (Math.random() - 0.5) * slice * 0.6;
+      const target = 360 * 5 + (360 - hit.i * slice) + wobble;
+      state.rouletteSpinning = true;
+      render();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const wheel = document.getElementById('wheel');
+        if (wheel) wheel.style.transform = `rotate(${target}deg)`;
+      }));
+      clearTimeout(spinTimer);
+      spinTimer = setTimeout(() => {
+        state.rouletteRotation = target;
+        state.rouletteSpinning = false; state.rouletteDone = true; state.winner = hit.name;
+        render();
+      }, 3300);
+    }
+
+    function backToDiscussion() {
+      state.quizIndex++;
+      state.discussionTab = 'minutes';
+      goTo('discussion');
+    }
+
+    document.getElementById('bottomNav').addEventListener('click', e => {
+      const btn = e.target.closest('.bottom-tab');
+      if (!btn) return;
+      const t = btn.dataset.nav;
+      if (t === 'quiz') { jumpToQuizTime(); return; }
+      state.discussionTab = t;
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
