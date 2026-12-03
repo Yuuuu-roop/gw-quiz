@@ -8,13 +8,21 @@
   <h1>AI議事録</h1>
   <p>ルームコード: <span id="room-display"></span></p>
 
-  <!-- 録音ボタンと状態表示 -->
+  <!-- 録音ボタン -->
   <button id="start-btn">録音開始</button>
   <button id="stop-btn" disabled>停止</button>
   <p id="status">待機中</p>
 
-  <!-- 文字起こし結果が入る場所（手動で修正もできる） -->
-  <textarea id="transcript" rows="12" cols="50" placeholder="ここに話し合いの内容が文字起こしされます..."></textarea>
+  <!-- 文字起こし結果 -->
+  <h3>文字起こし</h3>
+  <textarea id="transcript" rows="10" cols="50" placeholder="ここに話し合いの内容が文字起こしされます..."></textarea>
+
+  <br><br>
+
+  <!-- AI議事録ボタンと結果表示 -->
+  <button id="summarize-btn">AIで議事録をまとめる</button>
+  <h3>AI議事録</h3>
+  <pre id="summary" style="white-space: pre-wrap; background: #f4f4f4; padding: 10px;">ここに議事録が表示されます</pre>
 
   <script>
     // 1. ルームコードの取得
@@ -25,7 +33,7 @@
     }
     document.getElementById("room-display").textContent = roomId;
 
-    // 2. 音声認識（Web Speech API）の準備
+    // 2. 音声認識（Web Speech API）
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const startBtn = document.getElementById("start-btn");
     const stopBtn = document.getElementById("stop-btn");
@@ -38,12 +46,11 @@
     } else {
       const recognition = new SpeechRecognition();
       recognition.lang = "ja-JP";
-      recognition.continuous = true;      // 連続して認識する
-      recognition.interimResults = false; // 確定した文章だけを追加する
+      recognition.continuous = true;
+      recognition.interimResults = false;
 
       let isRecording = false;
 
-      // 音声が文字になったときの処理
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
           if (event.results[i].isFinal) {
@@ -52,23 +59,18 @@
         }
       };
 
-      // 無音が続いて勝手に止まったときに自動再開する処理
       recognition.onend = () => {
-        if (isRecording) {
-          recognition.start();
-        }
+        if (isRecording) recognition.start();
       };
 
-      // 録音開始ボタン
       startBtn.onclick = () => {
         isRecording = true;
         recognition.start();
         startBtn.disabled = true;
         stopBtn.disabled = false;
-        statusText.textContent = "録音中... 話しかけてみてください";
+        statusText.textContent = "録音中...";
       };
 
-      // 停止ボタン
       stopBtn.onclick = () => {
         isRecording = false;
         recognition.stop();
@@ -77,6 +79,35 @@
         statusText.textContent = "停止しました";
       };
     }
+
+    // 3. GAS経由でGeminiに議事録を作らせる
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbwM33M1d6sKFIeLRDeCUdx3VswJT__jbE9ZCVdjcxI2XNKReXm3zltTXiUYVCez0G1V/exec";
+    const summarizeBtn = document.getElementById("summarize-btn");
+    const summaryArea = document.getElementById("summary");
+
+    summarizeBtn.onclick = async () => {
+      const text = transcriptArea.value.trim();
+      if (!text) {
+        alert("文字起こしが空です。少し話すか、直接文字を入力してください。");
+        return;
+      }
+
+      summarizeBtn.disabled = true;
+      summaryArea.textContent = "AIが議事録を作成中...";
+
+      try {
+        const res = await fetch(GAS_URL, {
+          method: "POST",
+          body: JSON.stringify({ text: text })
+        });
+        const data = await res.json();
+        summaryArea.textContent = data.summary || "議事録の作成に失敗しました。";
+      } catch (err) {
+        summaryArea.textContent = "エラーが発生しました: " + err;
+      } finally {
+        summarizeBtn.disabled = false;
+      }
+    };
   </script>
 </body>
 </html>
