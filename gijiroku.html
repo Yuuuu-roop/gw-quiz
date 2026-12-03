@@ -65,7 +65,7 @@
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const mimeType = getSupportedMimeType();
-        const options = mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 };
+        const options = mimeType ? { mimeType, audioBitsPerSecond: 16000 } : { audioBitsPerSecond: 16000 };
 
         mediaRecorder = new MediaRecorder(stream, options);
         recordedMimeType = mediaRecorder.mimeType || mimeType || "audio/webm";
