@@ -2,104 +2,132 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI議事録</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; max-width: 600px; margin: 0 auto; }
+    button { padding: 10px 16px; font-size: 16px; margin-right: 8px; cursor: pointer; }
+    #summaryArea { white-space: pre-wrap; background: #f4f4f4; padding: 15px; border-radius: 6px; min-height: 80px; margin-top: 10px; }
+    audio { display: block; margin: 15px 0; width: 100%; }
+  </style>
 </head>
 <body>
   <h1>AI議事録</h1>
-  <p>ルームコード: <span id="room-display"></span></p>
+  <p id="roomDisplay">ルームコード: 未指定</p>
 
-  <!-- 録音ボタン -->
-  <button id="start-btn">録音開始</button>
-  <button id="stop-btn" disabled>停止</button>
+  <div>
+    <button id="startBtn">録音開始</button>
+    <button id="stopBtn" disabled>停止</button>
+  </div>
   <p id="status">待機中</p>
 
-  <!-- 文字起こし結果 -->
-  <h3>文字起こし</h3>
-  <textarea id="transcript" rows="10" cols="50" placeholder="ここに話し合いの内容が文字起こしされます..."></textarea>
+  <!-- 録音できたか確認できる再生バー -->
+  <audio id="audioPlayback" controls style="display:none;"></audio>
 
-  <br><br>
+  <button id="summarizeBtn" disabled>AIで議事録をまとめる</button>
 
-  <!-- AI議事録ボタンと結果表示 -->
-  <button id="summarize-btn">AIで議事録をまとめる</button>
-  <h3>AI議事録</h3>
-  <pre id="summary" style="white-space: pre-wrap; background: #f4f4f4; padding: 10px;">ここに議事録が表示されます</pre>
+  <h2>AI議事録</h2>
+  <div id="summaryArea">ここに議事録が表示されます</div>
 
   <script>
-    // 1. ルームコードの取得
     const params = new URLSearchParams(window.location.search);
-    let roomId = params.get("room");
-    if (!roomId) {
-      roomId = Math.floor(1000 + Math.random() * 9000).toString();
+    const room = params.get("room");
+    if (room) {
+      document.getElementById("roomDisplay").textContent = "ルームコード: " + room;
     }
-    document.getElementById("room-display").textContent = roomId;
 
-    // 2. 音声認識（Web Speech API）
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const startBtn = document.getElementById("start-btn");
-    const stopBtn = document.getElementById("stop-btn");
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbwM33M1d6sKFIeLRDeCUdx3VswJT__jbE9ZCVdjcxI2XNKReXm3zltTXiUYVCez0G1V/exec";
+
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const summarizeBtn = document.getElementById("summarizeBtn");
     const statusText = document.getElementById("status");
-    const transcriptArea = document.getElementById("transcript");
+    const audioPlayback = document.getElementById("audioPlayback");
+    const summaryArea = document.getElementById("summaryArea");
 
-    if (!SpeechRecognition) {
-      statusText.textContent = "このブラウザは音声認識に対応していません（ChromeかEdgeを使ってください）";
-      startBtn.disabled = true;
-    } else {
-      const recognition = new SpeechRecognition();
-      recognition.lang = "ja-JP";
-      recognition.continuous = true;
-      recognition.interimResults = false;
+    let mediaRecorder;
+    let audioChunks = [];
+    let recordedBlob = null;
+    let recordedMimeType = "audio/webm";
 
-      let isRecording = false;
-
-      recognition.onresult = (event) => {
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          if (event.results[i].isFinal) {
-            transcriptArea.value += event.results[i][0].transcript + "\n";
-          }
+    // PC・Android・iPhoneすべてに対応するための録音形式の自動判定
+    function getSupportedMimeType() {
+      const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+      for (const type of types) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(type)) {
+          return type;
         }
-      };
+      }
+      return "";
+    }
 
-      recognition.onend = () => {
-        if (isRecording) recognition.start();
-      };
+    startBtn.onclick = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = getSupportedMimeType();
+        const options = mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 };
 
-      startBtn.onclick = () => {
-        isRecording = true;
-        recognition.start();
+        mediaRecorder = new MediaRecorder(stream, options);
+        recordedMimeType = mediaRecorder.mimeType || mimeType || "audio/webm";
+        audioChunks = [];
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = () => {
+          recordedBlob = new Blob(audioChunks, { type: recordedMimeType });
+          audioPlayback.src = URL.createObjectURL(recordedBlob);
+          audioPlayback.style.display = "block";
+          summarizeBtn.disabled = false;
+          statusText.textContent = "録音完了（再生して声が入っているか確認できます）";
+          stream.getTracks().forEach(track => track.stop());
+        };
+
+        mediaRecorder.start();
         startBtn.disabled = true;
         stopBtn.disabled = false;
+        summarizeBtn.disabled = true;
+        audioPlayback.style.display = "none";
         statusText.textContent = "録音中...";
-      };
+      } catch (err) {
+        statusText.textContent = "マイクの起動に失敗しました: " + err.message;
+      }
+    };
 
-      stopBtn.onclick = () => {
-        isRecording = false;
-        recognition.stop();
+    stopBtn.onclick = () => {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
         startBtn.disabled = false;
         stopBtn.disabled = true;
-        statusText.textContent = "停止しました";
-      };
-    }
-
-    // 3. GAS経由でGeminiに議事録を作らせる
-    const GAS_URL = "https://script.google.com/macros/s/AKfycbwM33M1d6sKFIeLRDeCUdx3VswJT__jbE9ZCVdjcxI2XNKReXm3zltTXiUYVCez0G1V/exec";
-    const summarizeBtn = document.getElementById("summarize-btn");
-    const summaryArea = document.getElementById("summary");
+      }
+    };
 
     summarizeBtn.onclick = async () => {
-      const text = transcriptArea.value.trim();
-      if (!text) {
-        alert("文字起こしが空です。少し話すか、直接文字を入力してください。");
-        return;
-      }
+      if (!recordedBlob) return;
 
       summarizeBtn.disabled = true;
-      summaryArea.textContent = "AIが議事録を作成中...";
+      summaryArea.textContent = "AIが音声を聞いて議事録を作成中...（10〜20秒ほどかかります）";
 
       try {
+        const base64Audio = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result.split(",")[1]);
+          reader.onerror = reject;
+          reader.readAsDataURL(recordedBlob);
+        });
+
+        // codecs=... の部分を除いたシンプルなMIMEタイプをGASへ送る
+        const cleanMimeType = recordedMimeType.split(";")[0];
+
         const res = await fetch(GAS_URL, {
           method: "POST",
-          body: JSON.stringify({ text: text })
+          body: JSON.stringify({
+            audioBase64: base64Audio,
+            mimeType: cleanMimeType
+          })
         });
+
         const data = await res.json();
         summaryArea.textContent = data.summary || "議事録の作成に失敗しました。";
       } catch (err) {
