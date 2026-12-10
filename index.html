@@ -51,11 +51,11 @@
     const GAS_URL = "https://script.google.com/macros/s/AKfycbwM33M1d6sKFIeLRDeCUdx3VswJT__jbE9ZCVdjcxI2XNKReXm3zltTXiUYVCez0G1V/exec";
 
     // =========================================================
-    // デモ用のデータ（あとでFirebase・Geminiの本物に置き換える）
+    // デモ用のデータ（あとでFirebaseに置き換える）
     // =========================================================
     const DEMO_OTHERS = ['Aさん', 'Bさん', 'Cさん', 'Dさん'];
     const AI_QUIZ = {
-      recommend: '「出し物がお化け屋敷に決まった」ところで話の方向が変わりました。この内容で出題しませんか？',
+      recommend: '話し合いの内容から、みんなの認識がそろっているか確認するクイズを作れます！',
       q: 'さっきの話し合いで決まった出し物はどれ？',
       opts: ['カフェ', 'お化け屋敷', 'まだ決まっていない'],
       correct: 1,
@@ -79,12 +79,13 @@
       minutes: [],
       newMemo: '',
       discussionTab: 'minutes',
-      // 音声録音・AI議事録用の状態
+      // 音声録音・AI議事録・AIクイズ作成用の状態
       isRecording: false,
       recSeconds: 0,
       recStatus: '録音ボタンを押して話し合いを記録してね',
       recordedAudioUrl: '',
       aiSummarizing: false,
+      aiQuizLoading: false,
       draft: { q: '', opts: ['', '', ''], correct: null },
       assisted: false,
       quiz: null,
@@ -284,7 +285,7 @@
     }
 
     // =========================================================
-    // ② 話し合い中（★音声録音＆AI議事録を合体）
+    // ② 話し合い中（音声録音＆AI議事録）
     // =========================================================
     function renderDiscussion() {
       const remaining = Math.max(0, state.duration - state.elapsed);
@@ -392,8 +393,10 @@
         <div class="p-4 flex-1 flex flex-col gap-3">
           ${windowBox('✏️ 問題をつくる', `
             <div class="mb-2">${tag('human')}</div>
-            <button type="button" onclick="aiAssist()" class="retro-outline-btn w-full py-2.5 rounded-full text-xs font-extrabold mb-2">🤖 AIに問題文と選択肢を考えてもらう</button>
-            ${state.assisted ? '<p class="text-[11px] text-[#9b5c91] font-bold mb-2">✏️ AIの案を入れました。問題文・選択肢・正解は自由に書き換えられます</p>' : ''}
+            <button type="button" onclick="aiAssist()" ${state.aiQuizLoading ? 'disabled' : ''} class="retro-outline-btn w-full py-2.5 rounded-full text-xs font-extrabold mb-2">
+              ${state.aiQuizLoading ? '🤖 議事録からクイズを作成中...' : '🤖 AIに問題文と選択肢を考えてもらう'}
+            </button>
+            ${state.assisted ? '<p class="text-[11px] text-[#9b5c91] font-bold mb-2">✏️ 議事録からAIの案を入れました。問題文・選択肢・正解は自由に書き換えられます</p>' : ''}
             <label class="block text-[11px] font-bold text-[#6c568c] mb-1">問題文</label>
             <input type="text" value="${esc(d.q)}" oninput="state.draft.q=this.value" placeholder="問題文を入力"
               class="w-full px-3 py-2 rounded-xl border-2 border-[#c8b6e6] text-sm bg-white focus:outline-none focus:border-[#6c4d96] mb-3" />
@@ -761,11 +764,49 @@
       goTo('notice');
     }
 
-    function aiAssist() {
-      state.draft = { q: AI_QUIZ.q, opts: [...AI_QUIZ.opts], correct: AI_QUIZ.correct };
-      state.assisted = true;
-      render();
+    // ★議事録からGAS経由でAIクイズを作成
+    async function aiAssist() {
+      if (state.aiQuizLoading) return;
+      if (state.minutes.length === 0) {
+        showToast('先に議事録かメモを記録してね');
+        return;
+      }
+
+      state.aiQuizLoading = true;
+      showToast('🤖 議事録からクイズを作成中...');
+      const minutesText = state.minutes.map(m => m.text).join('\n\n');
+
+      try {
+        const res = await fetch(GAS_URL, {
+          method: 'POST',
+          body: JSON.stringify({
+            mode: 'quiz',
+            minutes: minutesText
+          })
+        });
+
+        const data = await res.json();
+        if (data.quiz) {
+          state.draft = {
+            q: data.quiz.q || '',
+            opts: data.quiz.opts || ['', '', ''],
+            correct: typeof data.quiz.correct === 'number' ? data.quiz.correct : 0
+          };
+          AI_QUIZ.explain = data.quiz.explain || AI_QUIZ.explain;
+          AI_QUIZ.recommend = data.quiz.recommend || AI_QUIZ.recommend;
+          state.assisted = true;
+          showToast('✨ AIが問題案を入れました！');
+        } else {
+          showToast('クイズの作成に失敗しました');
+        }
+      } catch (err) {
+        showToast('通信エラー: ' + err.message);
+      } finally {
+        state.aiQuizLoading = false;
+        render();
+      }
     }
+
     function setCorrect(i) { state.draft.correct = i; render(); }
 
     function sendQuiz() {
