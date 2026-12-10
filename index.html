@@ -44,6 +44,28 @@
     </footer>
   </main>
 
+  <!-- =========================================================
+       Firebase（ルームの共有ノート）につなぐ部分
+       ========================================================= -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, serverTimestamp }
+      from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+    // Firebaseの設定情報（合鍵）。この情報は公開されても大丈夫な作りになっている
+    const firebaseConfig = {
+      apiKey: "AIzaSyA_cuA35mh_gSB6AmRtaZA2Un3LiMP03sA",
+      authDomain: "gw-quiz-4a4dd.firebaseapp.com",
+      projectId: "gw-quiz-4a4dd",
+      storageBucket: "gw-quiz-4a4dd.firebasestorage.app",
+      messagingSenderId: "404193085633",
+      appId: "1:404193085633:web:4964fc3a345bb605692c40"
+    };
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    window.fb = { db, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, serverTimestamp };
+  </script>
+
   <script>
     // =========================================================
     // ★ここにGASのウェブアプリURLを貼る（末尾が /exec のもの）
@@ -51,9 +73,8 @@
     const GAS_URL = "https://script.google.com/macros/s/AKfycbwM33M1d6sKFIeLRDeCUdx3VswJT__jbE9ZCVdjcxI2XNKReXm3zltTXiUYVCez0G1V/exec";
 
     // =========================================================
-    // デモ用のデータ（あとでFirebaseに置き換える）
+    // AIの文言（AIが作るまでの仮の文）
     // =========================================================
-    const DEMO_OTHERS = ['Aさん', 'Bさん', 'Cさん', 'Dさん'];
     const AI_QUIZ = {
       recommend: '話し合いの内容から、みんなの認識がそろっているか確認するクイズを作れます！',
       q: 'さっきの話し合いで決まった出し物はどれ？',
@@ -97,8 +118,11 @@
       rouletteDone: false,
       winner: '',
       joinCode: '',
+      showEarly: false,        // 全員の回答を待たずに結果を見る
+      busy: false,             // サーバーとやりとり中
       toast: ''
     };
+    let unsubs = [];           // ルームの見張り（共有ノートの変更を受け取る）
 
     let toastTimer = null, spinTimer = null;
     let mediaRecorder = null, audioChunks = [], recordedBlob = null, recordedMimeType = 'audio/webm', recTimer = null;
@@ -278,8 +302,7 @@
           `)}
           ${state.isHost
             ? `<button type="button" onclick="startDiscussion()" class="retro-pill-btn w-full py-3 rounded-full font-extrabold text-sm">🐾 話し合いを始める ›</button>`
-            : `<p class="text-center text-xs font-bold text-[#6c568c]">ルームをつくった人が始めるまで待っててね</p>
-               <button type="button" onclick="startDiscussion()" class="retro-outline-btn w-full py-2 rounded-full font-bold text-xs">（デモ用）始まったことにする</button>`}
+            : `<p class="text-center text-xs font-bold text-[#6c568c]">ルームをつくった人が始めるまで待っててね 🐾</p>`}
           <div class="mt-auto flex justify-end animate-float-cat">${loungingCatSvg(90)}</div>
         </div>`;
     }
@@ -463,6 +486,23 @@
       const counts = keys.map(k => state.answers.filter(a => a.v === k).length);
       const max = Math.max(...counts, 1);
       const allOk = state.answers.every(a => a.v === String(state.quiz.correct));
+      const total = state.members.length;
+      const waiting = state.answers.length < total && !state.showEarly;
+      if (waiting) {
+        return `
+        <div class="p-4 flex-1 flex flex-col gap-3">
+          ${windowBox('🐾 みんなの回答を待っています', `
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-lg font-extrabold">回答 ${state.answers.length} / ${total}人</p>
+                <p class="text-[11px] text-[#6c568c]">全員そろったら、結果が出るよ（だれが何を選んだかは出ません）</p>
+              </div>
+              <div class="animate-float-cat">${faceCatSvg(52, 'think')}</div>
+            </div>
+          `)}
+          <button type="button" onclick="state.showEarly=true;render()" class="retro-outline-btn w-full py-2.5 rounded-full font-extrabold text-xs mt-auto">待たずに結果を見る</button>
+        </div>`;
+      }
       return `
         <div class="p-4 flex-1 flex flex-col gap-3">
           ${windowBox('🐾 結果発表（匿名）', `
@@ -568,7 +608,7 @@
               </div>
               <div class="rounded-2xl p-3.5 bg-[#f2fcf7] border-2 border-[#a8e6c7] text-xs text-[#2b4d3e] leading-relaxed">
                 <p class="font-extrabold text-emerald-900 mb-1">💡 かんたんな説明</p>
-                <p>${esc(AI_QUIZ.explain)}</p>
+                <p>${esc(state.quiz.explain || AI_QUIZ.explain)}</p>
               </div>
               <div class="mt-auto flex justify-end pt-3 animate-float-cat">${loungingCatSvg(86)}</div>
             </div>
@@ -719,34 +759,120 @@
       return Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
     }
 
-    function enterLobby() {
-      state.quizTimes = makeQuizTimes(state.duration);
-      state.members = [state.myName];
-      goTo('lobby');
-      DEMO_OTHERS.forEach((name, i) => setTimeout(() => {
-        if (state.screen === 'lobby' && !state.members.includes(name)) { state.members.push(name); render(); }
-      }, 600 * (i + 1)));
+    // ---- 共有ノート（Firebase）の場所 ----
+    const keyOf = name => name.replace(/[\/.#$\[\]]/g, '_');
+    const roomRef = () => fb.doc(fb.db, 'rooms', state.roomCode);
+    const memberRef = name => fb.doc(fb.db, 'rooms', state.roomCode, 'members', keyOf(name));
+    const answerRef = (quizId, name) => fb.doc(fb.db, 'rooms', state.roomCode, 'answers', `${quizId}__${keyOf(name)}`);
+
+    function fbReady() {
+      if (!window.fb) { showToast('サーバーにつながりません。通信を確認してね'); return false; }
+      return true;
     }
 
-    function createRoom() {
+    // ルームの変更を見張って、全員の画面を同じにする
+    function watchRoom() {
+      unsubs.forEach(u => u()); unsubs = [];
+      unsubs.push(fb.onSnapshot(roomRef(), snap => { if (snap.exists()) onRoomChange(snap.data()); }));
+      unsubs.push(fb.onSnapshot(fb.collection(fb.db, 'rooms', state.roomCode, 'members'), snap => {
+        state.members = snap.docs.map(d => d.data()).sort((a, b) => a.joinedAt - b.joinedAt).map(m => m.name);
+        render();
+      }));
+      unsubs.push(fb.onSnapshot(fb.collection(fb.db, 'rooms', state.roomCode, 'answers'), snap => {
+        state.allAnswers = snap.docs.map(d => d.data());
+        pickCurrentAnswers();
+        render();
+      }));
+    }
+
+    // 今のクイズの回答だけを取り出す（ルーレットの並びをどの画面でも同じにするため、名前順）
+    function pickCurrentAnswers() {
+      const id = state.quiz && state.quiz.id;
+      state.answers = (state.allAnswers || []).filter(a => a.quizId === id)
+        .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    }
+
+    function onRoomChange(room) {
+      state.theme = room.theme;
+      state.duration = room.duration;
+      state.quizTimes = makeQuizTimes(room.duration);
+
+      // ルームをつくった人が「話し合いを始める」を押したら、全員が話し合い画面へ
+      if (room.status === 'discussion' && state.screen === 'lobby') {
+        state.elapsed = 0; state.quizIndex = 0; state.minutes = [];
+        state.screen = 'discussion';
+      }
+
+      // だれかが出題したら、全員の画面にクイズが出る
+      if (room.quiz && (!state.quiz || state.quiz.id !== room.quiz.id)) {
+        state.quiz = room.quiz;
+        state.quizIndex = room.quiz.index;
+        state.elapsed = state.quizTimes[room.quiz.index] ?? state.elapsed;
+        state.myAnswer = null; state.myConf = null; state.showEarly = false;
+        state.rouletteDone = false; state.rouletteSpinning = false; state.rouletteRotation = 0; state.winner = '';
+        pickCurrentAnswers();
+        state.screen = 'quiz';
+        window.scrollTo(0, 0);
+      }
+
+      // だれかがルーレットを回したら、全員の画面で同じように回る
+      if (room.roulette && state.quiz && room.roulette.quizId === state.quiz.id && !state.rouletteDone && !state.rouletteSpinning) {
+        state.screen = 'roulette';
+        animateRoulette(room.roulette.target, room.roulette.winner);
+        return;
+      }
+      render();
+    }
+
+    async function createRoom() {
       if (!state.myName.trim()) { showToast('名前を入力してね'); return; }
-      state.isHost = true;
-      state.roomCode = makeRoomCode();
-      enterLobby();
+      if (!fbReady() || state.busy) return;
+      state.busy = true;
+      try {
+        state.myName = state.myName.trim();
+        let code;
+        for (let i = 0; i < 5; i++) {      // 同じコードがすでにあったら作り直す
+          code = makeRoomCode();
+          if (!(await fb.getDoc(fb.doc(fb.db, 'rooms', code))).exists()) break;
+        }
+        state.roomCode = code;
+        state.isHost = true;
+        state.quizTimes = makeQuizTimes(state.duration);
+        await fb.setDoc(roomRef(), {
+          theme: state.theme.trim(), duration: state.duration, host: state.myName,
+          status: 'lobby', quiz: null, roulette: null, createdAt: fb.serverTimestamp()
+        });
+        await fb.setDoc(memberRef(state.myName), { name: state.myName, joinedAt: Date.now() });
+        watchRoom();
+        goTo('lobby');
+      } catch (err) {
+        showToast('ルームをつくれませんでした: ' + err.message);
+      } finally { state.busy = false; }
     }
 
-    function joinRoom() {
+    async function joinRoom() {
       if (!state.joinCode.trim() || !state.myName.trim()) { showToast('コードと名前を入力してね'); return; }
-      state.isHost = false;
-      state.roomCode = state.joinCode.trim();
-      if (!state.theme) state.theme = '文化祭の出し物を決める';
-      enterLobby();
+      if (!fbReady() || state.busy) return;
+      state.busy = true;
+      try {
+        state.myName = state.myName.trim();
+        state.roomCode = state.joinCode.trim().toUpperCase();
+        const room = await fb.getDoc(roomRef());
+        if (!room.exists()) { showToast('そのコードのルームが見つからないよ'); return; }
+        if ((await fb.getDoc(memberRef(state.myName))).exists()) { showToast('その名前はもう使われてるよ。別の名前にしてね'); return; }
+        state.isHost = false;
+        await fb.setDoc(memberRef(state.myName), { name: state.myName, joinedAt: Date.now() });
+        watchRoom();
+        goTo('lobby');
+      } catch (err) {
+        showToast('入室できませんでした: ' + err.message);
+      } finally { state.busy = false; }
     }
 
-    function startDiscussion() {
-      DEMO_OTHERS.forEach(n => { if (!state.members.includes(n)) state.members.push(n); });
-      state.elapsed = 0; state.quizIndex = 0; state.minutes = [];
-      goTo('discussion');
+    async function startDiscussion() {
+      if (!fbReady()) return;
+      try { await fb.updateDoc(roomRef(), { status: 'discussion' }); }
+      catch (err) { showToast('始められませんでした: ' + err.message); }
     }
 
     function addMemo() {
@@ -814,29 +940,33 @@
     function sendQuiz() {
       const d = state.draft;
       if (!d.q.trim() || d.opts.some(o => !o.trim()) || d.correct === null) { showToast('問題文・選択肢・正解を入力してね'); return; }
-      state.quiz = { q: d.q.trim(), opts: d.opts.map(o => o.trim()), correct: d.correct };
-      state.myAnswer = null; state.myConf = null;
-      goTo('quiz');
+      if (!fbReady()) return;
+      const quiz = {
+        id: Date.now().toString(36), index: state.quizIndex,
+        q: d.q.trim(), opts: d.opts.map(o => o.trim()), correct: d.correct, explain: AI_QUIZ.explain
+      };
+      // 共有ノートに書くと、全員の画面にクイズが出る（onRoomChange）
+      fb.updateDoc(roomRef(), { quiz, roulette: null }).catch(err => showToast('出題できませんでした: ' + err.message));
     }
 
     function pickAnswer(v) { state.myAnswer = v; render(); }
     function pickConf(lv) { state.myConf = lv; render(); }
 
-    function submitAnswer() {
-      const c = String(state.quiz.correct);
-      const wrong = String((state.quiz.correct + 1) % 3);
-      const demo = [
-        { v: c, conf: 5 }, { v: c, conf: 4 }, { v: wrong, conf: 2 }, { v: 'notyet', conf: 1 }
-      ];
-      state.answers = DEMO_OTHERS.map((name, i) => ({ name, ...demo[i % demo.length] }));
-      state.answers.push({ name: state.myName, v: state.myAnswer, conf: state.myConf });
-      state.rouletteDone = false; state.rouletteSpinning = false; state.rouletteRotation = 0;
-      goTo('result');
+    async function submitAnswer() {
+      if (!fbReady()) return;
+      try {
+        await fb.setDoc(answerRef(state.quiz.id, state.myName), {
+          quizId: state.quiz.id, name: state.myName, v: state.myAnswer, conf: state.myConf
+        });
+        goTo('result');
+      } catch (err) { showToast('回答を送れませんでした: ' + err.message); }
     }
 
+    // 回した人が当たりを決めて共有ノートに書く → 全員の画面で同じように回る（onRoomChange）
     function spinRoulette() {
-      if (state.rouletteSpinning || state.rouletteDone) return;
+      if (state.rouletteSpinning || state.rouletteDone || !fbReady()) return;
       const n = state.answers.length;
+      if (n === 0) return;
       let pool = state.answers.map((a, i) => ({ ...a, i })).filter(a => a.conf >= 4);
       if (pool.length === 0) {
         const max = Math.max(...state.answers.map(a => a.conf));
@@ -846,6 +976,11 @@
       const slice = 360 / n;
       const wobble = (Math.random() - 0.5) * slice * 0.6;
       const target = 360 * 5 + (360 - hit.i * slice) + wobble;
+      fb.updateDoc(roomRef(), { roulette: { quizId: state.quiz.id, winner: hit.name, target } })
+        .catch(err => showToast('ルーレットを回せませんでした: ' + err.message));
+    }
+
+    function animateRoulette(target, winner) {
       state.rouletteSpinning = true;
       render();
       requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -855,13 +990,13 @@
       clearTimeout(spinTimer);
       spinTimer = setTimeout(() => {
         state.rouletteRotation = target;
-        state.rouletteSpinning = false; state.rouletteDone = true; state.winner = hit.name;
+        state.rouletteSpinning = false; state.rouletteDone = true; state.winner = winner;
         render();
       }, 3300);
     }
 
     function backToDiscussion() {
-      state.quizIndex++;
+      state.quizIndex = (state.quiz ? state.quiz.index : state.quizIndex) + 1;
       state.discussionTab = 'minutes';
       goTo('discussion');
     }
