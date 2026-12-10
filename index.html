@@ -739,7 +739,8 @@
           state.minutes.push({ text: data.summary, memo: false });
           state.recStatus = 'AI議事録を追加しました！';
         } else {
-          state.recStatus = '議事録の作成に失敗しました。';
+          // 失敗の理由を画面に出す（原因を調べるため）
+          state.recStatus = '議事録の作成に失敗しました：' + (data.error || data.message || JSON.stringify(data)).toString().slice(0, 300);
         }
       } catch (err) {
         state.recStatus = '通信エラーが発生しました: ' + err.message;
@@ -925,7 +926,7 @@
           state.assisted = true;
           showToast('✨ AIが問題案を入れました！');
         } else {
-          showToast('クイズの作成に失敗しました');
+          showToast('クイズの作成に失敗しました：' + (data.error || data.message || JSON.stringify(data)).toString().slice(0, 120));
         }
       } catch (err) {
         showToast('通信エラー: ' + err.message);
